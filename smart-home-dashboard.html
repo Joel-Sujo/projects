@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Home Control</title>
+<style>
+:root{--bg:#eef1ec;--card:#fbfcfa;--ink:#1d2a24;--mute:#66736c;--line:#d5dcd5;--accent:#1f6f5c;--accent-ink:#fff;--warn:#c2410c;--on:#2f9e6e;--off:#b9c2bb}
+@media (prefers-color-scheme:dark){:root{--bg:#121816;--card:#1b2420;--ink:#e6efe9;--mute:#93a39a;--line:#2d3a34;--accent:#4cc3a0;--accent-ink:#07211a;--warn:#fb923c;--on:#4cc3a0;--off:#45534b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,sans-serif;line-height:1.4}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.hidden{display:none!important}
+#login{min-height:100vh;display:grid;place-items:center;padding:20px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px;width:min(340px,100%);text-align:center}
+.box h1{margin:0 0 4px;font-size:1.4rem}.box p{margin:0 0 18px;color:var(--mute)}
+.dots{display:flex;justify-content:center;gap:12px;margin-bottom:16px}
+.dots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--accent)}.dots i.f{background:var(--accent)}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pad button{padding:14px 0;font-size:1.2rem;border:1px solid var(--line);border-radius:10px;background:transparent}
+.pad button:active{background:var(--line)}
+#err{color:var(--warn);min-height:1.4em;margin-top:12px;font-size:.9rem}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:1.25rem}
+.pills{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:99px;font-size:.85rem;color:var(--mute)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--off)}.dot.on{background:var(--on)}
+.link{border:1px solid var(--line);background:transparent;border-radius:8px;padding:5px 12px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px;padding:18px 20px;max-width:1100px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h2{margin:0 0 10px;font-size:1rem;color:var(--mute);font-weight:600}
+.big{font-size:2.8rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.big small{font-size:1.1rem;font-weight:500;color:var(--mute)}
+.sub{color:var(--mute);font-size:.9rem;margin-top:6px}
+canvas{width:100%;height:60px;margin-top:10px;display:block}
+.row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.sw{position:relative;width:46px;height:26px;flex:none}
+.sw input{opacity:0;position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:1}
+.sw span{position:absolute;inset:0;background:var(--off);border-radius:99px;transition:background .2s}
+.sw span:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .2s}
+.sw input:checked+span{background:var(--on)}.sw input:checked+span:after{transform:translateX(20px)}
+.sw input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px}
+.seg button,.snd button{padding:9px 6px;border:1px solid var(--line);border-radius:8px;background:transparent}
+.seg button.act{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.snd{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.snd button:active{background:var(--line)}
+.note{background:color-mix(in srgb,var(--warn) 14%,transparent);border-radius:8px;padding:8px 10px;margin-top:10px;font-size:.88rem}
+</style>
+</head>
+<body>
+
+<section id="login">
+  <div class="box">
+    <h1>Smart Home</h1>
+    <p>Enter the door keypad PIN. The lock checks it.</p>
+    <div class="dots" id="dots"><i></i><i></i><i></i><i></i></div>
+    <div class="pad" id="pad"></div>
+    <div class="sub" id="lstat">Connecting to the broker…</div>
+    <div id="err" role="alert"></div>
+  </div>
+</section>
+
+<div id="app" class="hidden">
+  <header>
+    <h1>Smart Home Control</h1>
+    <div class="pills">
+      <span class="pill"><span class="dot" id="dBroker"></span><span id="tBroker">Connecting…</span></span>
+      <span class="pill"><span class="dot" id="dRelay"></span><span id="tRelay">Relay offline</span></span>
+      <button class="link" id="logout">Log out</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="card">
+      <h2>Door</h2>
+      <div class="big" id="home">–</div>
+      <div class="sub">Deadbolt angle: <span id="bolt">–</span>°. Lock and unlock with the keypad.</div>
+    </div>
+
+    <div class="card">
+      <h2>Temperature</h2>
+      <div class="big"><span id="temp">--</span><small> °C</small></div>
+      <canvas id="cTemp" width="400" height="60"></canvas>
+    </div>
+
+    <div class="card">
+      <h2>Current usage (estimated)</h2>
+      <div class="big"><span id="ma">--</span><small> mA</small></div>
+      <div class="sub">Power: <span id="w">--</span> W</div>
+      <canvas id="cCur" width="400" height="60"></canvas>
+    </div>
+
+    <div class="card">
+      <h2>Fan</h2>
+      <div class="row"><span>Fan is</span><b id="fanState">–</b></div>
+      <div class="seg" id="fanSeg">
+        <button data-m="AUTO">Auto</button><button data-m="ON">Force on</button><button data-m="OFF">Force off</button>
+      </div>
+      <div class="sub">Auto turns the fan on above 25 °C. Force off keeps it off even when it’s hotter.</div>
+      <div class="note hidden" id="fanNote">Manual override is active. The fan ignores the temperature.</div>
+    </div>
+
+    <div class="card">
+      <h2>Lights</h2>
+      <div class="row"><span>Light 1</span><label class="sw"><input type="checkbox" id="L1" aria-label="Light 1"><span></span></label></div>
+      <div class="row"><span>Light 2</span><label class="sw"><input type="checkbox" id="L2" aria-label="Light 2"><span></span></label></div>
+      <div class="sub">Both lights switch on when the door unlocks. You can then override them here.</div>
+    </div>
+
+    <div class="card">
+      <h2>Motion sensor</h2>
+      <div class="row"><span>Motion detected</span><b id="pir">–</b></div>
+      <div class="row"><span>Motion light 1</span><span class="dot" id="m1"></span></div>
+      <div class="row"><span>Motion light 2</span><span class="dot" id="m2"></span></div>
+      <div class="sub">Motion lights trigger only while the door is unlocked.</div>
+    </div>
+
+    <div class="card">
+      <h2>Buzzer</h2>
+      <div class="snd" id="snd">
+        <button data-s="unlock">Unlock chime</button><button data-s="lock">Lock tone</button>
+        <button data-s="doorbell">Doorbell</button><button data-s="alarm">Alarm</button>
+        <button data-s="siren">Siren</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.3.4/mqtt.min.js"></script>
+<script>
+/* ---- Settings: must match the ESP32 sketches ---- */
+const PREFIX = "smarthome-x7k2";
+const BROKER = "wss://broker.hivemq.com:8884/mqtt";
+const T = {
+  tele: PREFIX + "/relay/telemetry", cmd: PREFIX + "/relay/cmd",
+  req: PREFIX + "/web/auth/req", res: PREFIX + "/web/auth/res"
+};
+
+const $ = id => document.getElementById(id);
+let entered = "", client = null, lastTele = 0, token = "", pending = null, loginAt = 0, busy = false;
+const tempHist = [], curHist = [];
+
+/* ---- Keypad ---- */
+"123456789C0<".split("").forEach(k => {
+  const b = document.createElement("button");
+  b.textContent = k === "C" ? "Clear" : k === "<" ? "⌫" : k;
+  b.style.fontSize = k.length > 1 || k === "<" ? ".95rem" : "";
+  b.onclick = () => key(k);
+  $("pad").appendChild(b);
+});
+document.addEventListener("keydown", e => {
+  if ($("login").classList.contains("hidden")) return;
+  if (/^[0-9]$/.test(e.key)) key(e.key);
+  else if (e.key === "Backspace") key("<");
+});
+function drawDots() { [...$("dots").children].forEach((d, i) => d.classList.toggle("f", i < entered.length)); }
+function key(k) {
+  if (busy) return;
+  $("err").textContent = "";
+  if (k === "C") entered = "";
+  else if (k === "<") entered = entered.slice(0, -1);
+  else if (entered.length < 4) entered += k;
+  drawDots();
+  if (entered.length === 4) { busy = true; checkPin(entered); }
+}
+
+/* ---- PIN is checked by the lock ESP32, never in this page ---- */
+function checkPin(pin) {
+  if (!client || !client.connected) { fail("Not connected to the broker yet. Wait a moment and try again."); return; }
+  const id = Math.random().toString(36).slice(2, 8);
+  pending = id;
+  $("lstat").textContent = "Checking the PIN with the lock…";
+  client.publish(T.req, id + "|" + pin);
+  setTimeout(() => { if (pending === id) { pending = null; fail("The lock didn’t answer. Is the lock project running?"); } }, 6000);
+}
+function finish() { entered = ""; busy = false; drawDots(); setBroker(client && client.connected); }
+function fail(msg) { $("err").textContent = msg; finish(); }
+
+function onMsg(t, m) {
+  const s = m.toString();
+  if (t === T.res) {
+    const p = s.split("|");
+    if (p[0] !== pending) return;
+    pending = null;
+    if (p[1] === "OK") { token = p[2]; showApp(); finish(); }
+    else if (p[1] === "LOCKED") fail("Too many wrong PINs. Wait 30 seconds.");
+    else fail("Wrong PIN. The lock rejected it.");
+  } else if (t === T.tele) {
+    try { render(JSON.parse(s)); } catch (e) {}
+  }
+}
+
+function showApp() { loginAt = Date.now(); $("login").classList.add("hidden"); $("app").classList.remove("hidden"); }
+function endSession(msg) {
+  token = ""; $("app").classList.add("hidden"); $("login").classList.remove("hidden");
+  $("err").textContent = msg || ""; finish();
+}
+$("logout").onclick = () => {
+  if (client && client.connected && token) client.publish(T.req, "x|LOGOUT|" + token);
+  endSession("");
+};
+
+/* ---- MQTT ---- */
+function connect() {
+  client = mqtt.connect(BROKER, { clientId: "web-" + Math.random().toString(16).slice(2, 8), reconnectPeriod: 3000 });
+  client.on("connect", () => { setBroker(true); client.subscribe([T.res, T.tele]); });
+  client.on("close", () => setBroker(false));
+  client.on("message", onMsg);
+}
+function send(msg) { if (client && client.connected && token) client.publish(T.cmd, token + "|" + msg); }
+function setBroker(ok) {
+  $("dBroker").classList.toggle("on", !!ok);
+  $("tBroker").textContent = ok ? "Broker connected" : "Connecting…";
+  if (!busy) $("lstat").textContent = ok ? "Connected to the broker." : "Connecting to the broker…";
+}
+setInterval(() => {
+  const live = Date.now() - lastTele < 5000;
+  $("dRelay").classList.toggle("on", live);
+  $("tRelay").textContent = live ? "Relay online" : "Relay offline";
+}, 1000);
+
+/* ---- Controls (every command carries the token the lock issued) ---- */
+["L1", "L2"].forEach(id => $(id).onchange = e => send(id + ":" + (e.target.checked ? 1 : 0)));
+$("fanSeg").onclick = e => { const m = e.target.dataset.m; if (m) send("FAN:" + m); };
+$("snd").onclick = e => { const s = e.target.dataset.s; if (s) send("BUZZ:" + s); };
+
+/* ---- Render live data ---- */
+function render(d) {
+  lastTele = Date.now();
+  if (token && !d.auth && Date.now() - loginAt > 5000) { endSession("Session ended. Enter the PIN again."); return; }
+  $("home").textContent = d.home === 1 ? "Unlocked" : d.home === 0 ? "Locked" : "Waiting…";
+  $("bolt").textContent = d.bolt;
+  const hasT = d.t > -50;
+  $("temp").textContent = hasT ? d.t.toFixed(1) : "--";
+  $("ma").textContent = Math.round(d.ma);
+  $("w").textContent = d.w.toFixed(2);
+  $("fanState").textContent = d.fan ? "ON" : "OFF";
+  [...$("fanSeg").children].forEach(b => b.classList.toggle("act", b.dataset.m === ["AUTO", "ON", "OFF"][d.fm]));
+  $("fanNote").classList.toggle("hidden", d.fm === 0);
+  $("L1").checked = !!d.l1; $("L2").checked = !!d.l2;
+  $("pir").textContent = d.pir ? "Yes" : "No";
+  $("m1").classList.toggle("on", !!d.m1); $("m2").classList.toggle("on", !!d.m2);
+  if (hasT) push(tempHist, d.t);
+  push(curHist, d.ma);
+  spark($("cTemp"), tempHist); spark($("cCur"), curHist);
+}
+function push(a, v) { a.push(v); if (a.length > 60) a.shift(); }
+function spark(c, a) {
+  const x = c.getContext("2d"), w = c.width, h = c.height;
+  x.clearRect(0, 0, w, h);
+  if (a.length < 2) return;
+  const lo = Math.min(...a), hi = Math.max(...a), r = (hi - lo) || 1;
+  x.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--accent");
+  x.lineWidth = 2; x.beginPath();
+  a.forEach((v, i) => {
+    const px = i / (a.length - 1) * (w - 4) + 2, py = h - 4 - (v - lo) / r * (h - 8);
+    i ? x.lineTo(px, py) : x.moveTo(px, py);
+  });
+  x.stroke();
+}
+connect();
+</script>
+</body>
+</html>
